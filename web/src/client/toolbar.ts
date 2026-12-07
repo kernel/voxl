@@ -138,8 +138,14 @@ export function setupToolbar(
 	for (const b of tools.querySelectorAll('button, [role="listbox"]'))
 		b.addEventListener('pointerdown', (e) => e.stopPropagation());
 
+	// Whether the keyboard was up when the button was pressed, before the press moved focus.
+	let kbUp = false;
+	kbBtn.addEventListener('pointerdown', () => {
+		kbUp = document.activeElement === kbd && !!kbd.dataset.soft;
+	});
 	kbBtn.addEventListener('click', () => {
-		if (document.activeElement === kbd && kbd.dataset.soft) {
+		if (kbUp) {
+			kbUp = false;
 			kbd.blur();
 			delete kbd.dataset.soft;
 		} else {
