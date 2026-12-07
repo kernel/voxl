@@ -286,7 +286,8 @@ async fn serve(a: HashMap<String, String>) {
         }
     };
     let px_per_notch = range_max(a.get("scroll-px-per-notch"), 180.0);
-    match input::spawn(display.clone(), clipboard, px_per_notch) {
+    let scroll_socket = a.get("scroll-socket").map(String::as_str);
+    match input::spawn(display.clone(), clipboard, px_per_notch, scroll_socket) {
         Ok(tx) => *hub.input.lock() = Some(tx),
         Err(e) => log::error!("input init failed: {e}"),
     }
