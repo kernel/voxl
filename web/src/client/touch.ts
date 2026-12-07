@@ -1,6 +1,7 @@
-// Touch: tap = click, drag = left-drag, long press = right click, pinch = zoom the
-// view in or out, two fingers = scroll. The content follows the fingers: two fingers
-// move a zoomed-in view, and scroll the desktop once the view reaches its edge.
+// Touch works like a phone's own browser: tap = click, swipe = scroll, long press =
+// right click, long press then move = left-drag (select text, drag things), pinch =
+// zoom the view in or out. The content follows the fingers: one or two fingers move
+// a zoomed-in view, and scroll the desktop once the view reaches its edge.
 //
 // Trackpad mode (the toolbar's trackpad button) makes the screen work like a laptop's
 // trackpad instead: one finger moves the cursor from where it is, farther the faster
@@ -42,9 +43,11 @@ export function createTouch(app: App, hooks: Hooks) {
 	const pts = new Map<number, { x: number; y: number }>();
 	let trackpad = false;
 	/** 'two': two fingers down, not yet moved enough to tell a scroll from a pinch.
-	 * 'move': trackpad mode, one finger moving the cursor. */
+	 * 'move': trackpad mode, one finger moving the cursor.
+	 * 'hold': held still past a long press; a move drags, lifting right clicks. */
 	let mode:
 		| 'pending'
+		| 'hold'
 		| 'drag'
 		| 'move'
 		| 'two'
@@ -114,11 +117,7 @@ export function createTouch(app: App, hooks: Hooks) {
 					hooks.point();
 					send(cmd.button(1, true));
 					mode = 'drag';
-				} else {
-					hooks.moveTo(start.x, start.y);
-					click(3);
-					mode = 'done';
-				}
+				} else mode = 'hold';
 				navigator.vibrate?.(10);
 			}, LONG_PRESS);
 		} else {
@@ -140,14 +139,18 @@ export function createTouch(app: App, hooks: Hooks) {
 			clearTimeout(timer);
 			if (trackpad) mode = 'move';
 			else {
-				mode = 'drag';
-				hooks.moveTo(start.x, start.y);
-				send(cmd.button(1, true));
+				mode = 'scroll';
+				lastMid = [start.x, start.y];
 			}
+		}
+		if (mode === 'hold' && Math.hypot(p.x - start.x, p.y - start.y) > SLOP) {
+			mode = 'drag';
+			hooks.moveTo(start.x, start.y);
+			send(cmd.button(1, true));
 		}
 		if (mode === 'move' || (mode === 'drag' && trackpad)) glide(p, e.timeStamp);
 		else if (mode === 'drag') hooks.moveTo(p.x, p.y);
-		if (pts.size < 2) return;
+		if (pts.size < 2 && mode !== 'scroll') return;
 		if (mode === 'two') {
 			// A pinch changes the fingers' gap faster than it moves their centroid
 			// (twice as fast with one finger still); a scroll moves them together.
@@ -187,6 +190,10 @@ export function createTouch(app: App, hooks: Hooks) {
 				hooks.moveTo(at.x, at.y);
 				click(1);
 			}
+			mode = 'done';
+		} else if (mode === 'hold') {
+			hooks.moveTo(start.x, start.y);
+			click(3);
 			mode = 'done';
 		} else if (mode === 'drag') {
 			send(cmd.button(1, false));
