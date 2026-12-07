@@ -215,7 +215,40 @@ export function setupKeyboard(
 		kbd.value = '';
 	});
 	window.addEventListener('blur', releaseAll);
-	surface.addEventListener('focus', () => kbd.focus({ preventScroll: true }));
+	// A finger on the desktop must not raise the on-screen keyboard: only the toolbar's
+	// keyboard button does (it sets kbd.dataset.soft). Mice and pens still focus it.
+	let lastTouch = false;
+	surface.addEventListener(
+		'pointerdown',
+		(e) => {
+			lastTouch = e.pointerType === 'touch';
+		},
+		{ capture: true }
+	);
+	surface.addEventListener('focus', () => {
+		if (lastTouch && !kbd.dataset.soft) return;
+		kbd.focus({ preventScroll: true });
+	});
+	// While it's up, a tap on the desktop must not take focus from kbd, or the keyboard
+	// would close and reopen. The taps still arrive as pointer events.
+	surface.addEventListener('touchend', (e) => {
+		if (document.activeElement === kbd) e.preventDefault();
+	});
+	// Closed some other way (its own hide key, a tap outside the page): stay closed until
+	// the button raises it again, rather than coming back on the next touch.
+	kbd.addEventListener('blur', (e) => {
+		if (!(lastTouch && e.relatedTarget === surface)) delete kbd.dataset.soft;
+	});
+	// Android's back key hides the keyboard but leaves kbd focused: notice the visual
+	// viewport growing back, and let go of it.
+	const vv = window.visualViewport;
+	let keyboardUp = false;
+	vv?.addEventListener('resize', () => {
+		const up = window.innerHeight - vv.height * vv.scale > 120;
+		if (keyboardUp && !up && document.activeElement === kbd && kbd.dataset.soft)
+			kbd.blur();
+		keyboardUp = up;
+	});
 	if (!app.inIframe) kbd.focus({ preventScroll: true });
 
 	return { releaseAll };

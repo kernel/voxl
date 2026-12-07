@@ -147,6 +147,7 @@ scrolling. voxl accepts selkies' command-line flags; other selkies flags are ign
 | `--adaptive-threads`                                           | `false`                            | encode on one thread, fanning out only under sustained heavy motion                                               |
 | `--stripes`                                                    | `1`                                | encode the screen as N independent horizontal streams (experimental)                                              |
 | `--scroll-px-per-notch`                                        | `180`                              | desktop pixels one wheel notch scrolls (calibrates smooth scrolling)                                              |
+| `--scroll-socket`                                              | none                               | X11: scroll smoothly through an [xf86-input-neko](https://github.com/m1k1o/neko) driver's socket                  |
 | `--file-transfers`                                             | `upload,download`                  | `upload`, `download`, both, or `none`                                                                             |
 | `--read-only`                                                  | `false`                            | viewers only watch: input, clipboard writes, the microphone, uploads and resizing (`--enable-resize`) are refused |
 | `--control-password`                                           | `$VOXL_CONTROL_PASSWORD`           | only viewers whose socket URL has `?password=` this drive; the rest watch, as with `--read-only`                  |
@@ -159,6 +160,18 @@ scrolling. voxl accepts selkies' command-line flags; other selkies flags are ign
 | `--max-upload-mb`                                              | `0` (no limit)                     | largest accepted upload                                                                                           |
 | `--max-record-seconds`                                         | `300`                              | longest recording (`/record`)                                                                                     |
 | `--convert-threads`, `--coalesce-us`                           | `4`, `0`                           | tuning                                                                                                            |
+
+### Dropping files into the desktop
+
+On Linux/X11 with uploads enabled, drop local files onto the streamed desktop
+with the Files panel closed. Voxl saves them in `--upload-dir` and offers them
+to the X11 app under the drop point. If the window changes during the upload
+or doesn't accept the drop, the saved files are still available in Files.
+Voxl reports any files that failed to upload. Ghostty gets
+quoted path arguments as text; Voxl never presses Enter.
+
+Drops into the open Files panel, folder uploads, and drops on other platforms
+keep the existing upload-only behavior.
 
 ### Login
 
@@ -251,6 +264,11 @@ otherwise, since the stream is your whole screen. macOS asks voxl (or the termin
 starts it) for Screen Recording and Accessibility permissions. For the microphone,
 install a loopback device (`brew install blackhole-2ch`) and pick it as the input in the
 apps that should hear you.
+
+A sleeping display can't be captured, so voxl wakes it when it starts, when a viewer
+connects and on viewer input, as a local user would (it stays locked if it locked). When
+the display falls asleep under a running voxl, voxl exits; run it under launchd with
+`KeepAlive` and the next start wakes the display and streams again.
 
 | macOS flag             | Default                             |                                                                                        |
 | ---------------------- | ----------------------------------- | -------------------------------------------------------------------------------------- |
@@ -358,9 +376,8 @@ localhost:
 | Safari 16.4+ and any browser on iPhone or iPad (sound needs Safari 26) | Yes   |
 | Firefox for Android                                                    | No    |
 
-Phones and tablets get touch input (tap to click, drag, long press to right click, pinch
-to zoom, two fingers to move around a zoomed-in view and scroll) and an on-screen
-keyboard.
+Phones and tablets get touch input (tap to click, swipe to scroll, long press to right
+click, long press then move to drag or select, pinch to zoom) and an on-screen keyboard.
 The toolbar's trackpad button switches to trackpad mode, which works like a laptop's
 trackpad: one finger moves a cursor from where it is (farther the faster it moves), a
 tap clicks and a two-finger tap right clicks where the cursor is, and press and hold,
