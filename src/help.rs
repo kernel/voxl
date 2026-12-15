@@ -64,6 +64,7 @@ Desktop (the X11 display in $DISPLAY):
   --resize-scale                desktop pixels per CSS pixel (default 1.5)
   --read-only                   viewers only watch (default false)
   --scroll-px-per-notch         desktop pixels one wheel notch scrolls (default 180)
+  --scroll-socket               xf86-input-neko socket to scroll smoothly through
   --round-corners               corner radius for top-level windows (default 0)
   --round-windows               title:radius,... rounds windows with that title
 ";

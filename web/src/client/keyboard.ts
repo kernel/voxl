@@ -1,8 +1,10 @@
 // Keyboard, IME and paste input. Keys are sent as X keysyms; the server maps them to
 // keycodes, so the browser's layout decides what each key types.
 import { Bin, cmd } from '../protocol';
+import { el } from './app';
 import type { App } from './app';
 import type { Clipboard } from './clipboard';
+import { compositionEdit } from './composition';
 
 const NAMED: Record<string, number> = {
 	Backspace: 0xff08,
@@ -99,14 +101,32 @@ export function setupKeyboard(
 		ks: number;
 		timer: ReturnType<typeof setTimeout>;
 	} | null = null;
-	const press = (code: string, ks: number) => {
-		down.set(code, ks);
-		send(cmd.key(ks, true));
-	};
-	const tap = (ks: number) => {
+	const ctrl = el('ctrl-btn');
+	const latched = () => ctrl.getAttribute('aria-pressed') === 'true';
+	const clearCtrl = () => ctrl.setAttribute('aria-pressed', 'false');
+	const tap = (ks: number, modifier = latched() ? XK_CONTROL_L : 0) => {
+		if (modifier) send(cmd.key(modifier, true));
 		send(cmd.key(ks, true));
 		send(cmd.key(ks, false));
+		if (modifier) {
+			send(cmd.key(modifier, false));
+			clearCtrl();
+		}
 	};
+	function press(code: string, ks: number) {
+		if (latched()) return tap(ks);
+		down.set(code, ks);
+		send(cmd.key(ks, true));
+	}
+	function shortcut(key: string) {
+		resetComposition();
+		if (key === 'Control')
+			ctrl.setAttribute('aria-pressed', String(!latched()));
+		else if (key === 'Copy') {
+			void clipboard.prepareCopy();
+			tap(0x63, app.remoteMac ? XK_SUPER_L : XK_CONTROL_L);
+		} else if (NAMED[key]) tap(NAMED[key]);
+	}
 	function release(code: string) {
 		const ks = down.get(code);
 		if (ks === undefined) return;
@@ -115,6 +135,7 @@ export function setupKeyboard(
 	}
 	function releaseAll() {
 		down.clear();
+		clearCtrl();
 		send(cmd.releaseAll);
 	}
 	function flushPaste() {
@@ -190,19 +211,54 @@ export function setupKeyboard(
 			.finally(flushPaste);
 	});
 
+	// Startup and hardware keyboard focus don't request the on-screen keyboard.
+	let soft = false;
+	function focusSoft() {
+		soft = true;
+		kbd.focus({ preventScroll: true });
+		return document.activeElement === kbd;
+	}
+	function blurSoft() {
+		clearCtrl();
+		resetComposition();
+		if (!soft) return;
+		soft = false;
+		kbd.blur();
+	}
+
 	// Text that arrives without usable keydowns (IME, dead-key composition, mobile
 	// keyboards, insertText) is typed as individual keysyms.
 	function typeText(text: string) {
 		for (const ch of text)
 			tap(ch === '\n' ? XK_RETURN : charKeysym(ch.codePointAt(0)!));
 	}
-	kbd.addEventListener('compositionend', (e) => {
-		if (e.data) typeText(e.data);
+	let composing: string | undefined;
+	function resetComposition() {
+		composing = undefined;
 		kbd.value = '';
+	}
+	function updateComposition(text: string) {
+		if (composing === undefined) return;
+		const edit = compositionEdit(composing, text);
+		for (let i = 0; i < edit.backspaces; i++) tap(XK_BACKSPACE);
+		typeText(edit.text);
+		composing = text;
+	}
+	kbd.addEventListener('compositionstart', () => {
+		composing = '';
+	});
+	kbd.addEventListener('compositionend', (e) => {
+		if (soft) updateComposition(e.data);
+		else if (e.data) typeText(e.data);
+		resetComposition();
 	});
 	kbd.addEventListener('input', (e) => {
 		const ie = e as InputEvent;
-		if (ie.isComposing) return;
+		if (ie.isComposing) {
+			if (soft && ie.inputType === 'insertCompositionText')
+				updateComposition(ie.data ?? '');
+			return;
+		}
 		// On-screen keyboards often deliver text and edits only as input events.
 		if (ie.inputType === 'insertText' && ie.data) typeText(ie.data);
 		else if (ie.inputType === 'deleteContentBackward') tap(XK_BACKSPACE);
@@ -215,8 +271,28 @@ export function setupKeyboard(
 		kbd.value = '';
 	});
 	window.addEventListener('blur', releaseAll);
-	surface.addEventListener('focus', () => kbd.focus({ preventScroll: true }));
+	// Touch taps and the toolbar opt into the soft keyboard. Swipes never do.
+	let lastTouch = false;
+	surface.addEventListener(
+		'pointerdown',
+		(e) => {
+			lastTouch = e.pointerType === 'touch';
+			// Android can open the keyboard on the first swipe if startup focused kbd.
+			if (lastTouch && document.activeElement === kbd && !soft)
+				surface.focus({ preventScroll: true });
+		},
+		{ capture: true }
+	);
+	surface.addEventListener('focus', () => {
+		if (lastTouch && !soft) return;
+		kbd.focus({ preventScroll: true });
+	});
+	// While it's up, a tap on the desktop must not take focus from kbd, or the keyboard
+	// would close and reopen. The taps still arrive as pointer events.
+	surface.addEventListener('touchend', (e) => {
+		if (document.activeElement === kbd) e.preventDefault();
+	});
 	if (!app.inIframe) kbd.focus({ preventScroll: true });
 
-	return { releaseAll };
+	return { releaseAll, shortcut, focusSoft, blurSoft, resetComposition };
 }

@@ -29,6 +29,8 @@ jobs:
         run: npm run lint
       - name: Type-check
         run: npm run typecheck
+      - name: Mobile input tests
+        run: node --experimental-strip-types --test tests/mobile.test.mjs
 
   rust:
     name: Rust (rustfmt, clippy)

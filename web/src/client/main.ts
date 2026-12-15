@@ -14,6 +14,7 @@ import { createMic } from './mic';
 import { setupPointer } from './pointer';
 import { createResize } from './resize';
 import { setupToolbar } from './toolbar';
+import { setupTouchKeyboard } from './touch-keyboard';
 import { createVideo } from './video';
 import { createZoom } from './zoom';
 
@@ -85,6 +86,10 @@ function main() {
 		kbd: el<HTMLTextAreaElement>('kbd'),
 		tools: el('tools'),
 		isMac: /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent),
+		// Chrome 113 on the Android 14 emulator reported a fine pointer despite touch support.
+		isTouch:
+			matchMedia('(pointer: coarse)').matches ||
+			(navigator.maxTouchPoints > 0 && matchMedia('(hover: none)').matches),
 		remoteMac: false,
 		readOnly: locked,
 		inIframe: window !== window.top,
@@ -108,8 +113,9 @@ function main() {
 		audio.start();
 		clipboard.flush();
 	};
-	const pointer = setupPointer(app, zoom, onInteract);
-	setupKeyboard(app, clipboard, onInteract);
+	const keys = setupKeyboard(app, clipboard, onInteract);
+	const mobile = app.isTouch ? setupTouchKeyboard(app, keys) : undefined;
+	const pointer = setupPointer(app, zoom, onInteract, mobile);
 	const updateDisplays = setupToolbar(app, video.layout, pointer.setTrackpad);
 	const files = createFiles(app);
 	const mic = createMic(app);
@@ -121,6 +127,7 @@ function main() {
 		app.tools.classList.toggle('read-only', app.readOnly);
 		mic.setup(!!hello?.mic && !app.readOnly);
 		updateDisplays(hello?.displays);
+		mobile?.update();
 	}
 
 	kernel.listen((lock) => {
@@ -183,6 +190,7 @@ function main() {
 			case 'status':
 				if (m.s === 'closed') {
 					app.desk.w = 0;
+					mobile?.update();
 					mic.stop();
 					statusEl.style.display = '';
 					kernel.closed();

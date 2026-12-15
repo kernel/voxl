@@ -169,6 +169,9 @@ struct Injector {
     shift_down: u32,
     clipboard: Option<crate::desktop::ClipboardHandle>,
     smooth: Option<SmoothScroll>,
+    /// xf86-input-neko's socket: smooth scrolling through that driver's scroll axes,
+    /// for X servers whose XTEST pointer has none.
+    scroll_socket: Option<std::os::unix::net::UnixStream>,
     /// Scroll units (120 per notch) not yet sent: fractions, or partial notches
     /// when falling back to wheel clicks.
     scroll_acc: (f64, f64),
@@ -197,6 +200,7 @@ impl Injector {
             shift_down: 0,
             clipboard: None,
             smooth: None,
+            scroll_socket: None,
             scroll_acc: (0.0, 0.0),
             px_per_notch: 180.0,
             shift_kc: 0,
@@ -393,12 +397,28 @@ impl Injector {
                 let k = NOTCH / self.px_per_notch;
                 self.scroll_acc.0 += dx * k;
                 self.scroll_acc.1 += dy * k;
-                if let Some(sm) = &self.smooth {
+                if self.scroll_socket.is_some() || self.smooth.is_some() {
                     let (ux, uy) = (self.scroll_acc.0.trunc(), self.scroll_acc.1.trunc());
                     if ux != 0.0 || uy != 0.0 {
                         self.scroll_acc.0 -= ux;
                         self.scroll_acc.1 -= uy;
-                        sm.send(&self.conn, uy as i32, ux as i32);
+                        if let Some(sock) = &mut self.scroll_socket {
+                            use std::io::Write;
+                            // type, touch id (unused), x, y, pressure (unused); little-endian.
+                            let mut msg = [0u8; 12];
+                            msg[0] = 0x80;
+                            msg[3..7].copy_from_slice(&(ux as i32).to_le_bytes());
+                            msg[7..11].copy_from_slice(&(uy as i32).to_le_bytes());
+                            if let Err(e) = sock.write_all(&msg) {
+                                log::warn!("scroll socket: {e}; scrolling another way");
+                                self.scroll_socket = None;
+                            }
+                            // The driver queues the event from its own thread; the server
+                            // only delivers it once something wakes it, such as a request.
+                            let _ = self.conn.get_input_focus();
+                        } else if let Some(sm) = &self.smooth {
+                            sm.send(&self.conn, uy as i32, ux as i32);
+                        }
                     }
                 } else {
                     // Whole notches only; the remainder carries into the next gesture event.
@@ -489,10 +509,20 @@ pub fn spawn(
     display: Option<String>,
     clipboard: Option<crate::desktop::ClipboardHandle>,
     px_per_notch: f64,
+    scroll_socket: Option<&str>,
 ) -> Result<mpsc::Sender<InputEvent>, String> {
     let mut inj = Injector::new(display.as_deref())?;
     inj.clipboard = clipboard;
     inj.px_per_notch = px_per_notch.max(1.0);
+    if let Some(path) = scroll_socket {
+        match std::os::unix::net::UnixStream::connect(path) {
+            Ok(s) => {
+                log::info!("smooth scrolling via {path}");
+                inj.scroll_socket = Some(s);
+            }
+            Err(e) => log::warn!("--scroll-socket {path}: {e}"),
+        }
+    }
     let (tx, rx) = mpsc::channel::<InputEvent>();
     std::thread::Builder::new()
         .name("input".into())
