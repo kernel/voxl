@@ -16,6 +16,16 @@ function place(t: number, at: number, size: number, view: number) {
 	return Math.min(-at, Math.max(view - size - at, t));
 }
 
+/** Move an axis by `d` from where it is, `t`. The keyboard may have moved the desktop
+ * past the limits in `place`: it can move back, but doesn't jump there. */
+function panned(t: number, d: number, at: number, size: number, view: number) {
+	if (size <= view) return t;
+	return Math.min(
+		Math.max(t, -at),
+		Math.max(Math.min(t, view - size - at), t + d)
+	);
+}
+
 export function createZoom(app: App) {
 	const { surface } = app;
 	const reset = el('reset-zoom');
@@ -51,6 +61,9 @@ export function createZoom(app: App) {
 		}
 		tx = place(ntx, box.x, box.w * z, window.innerWidth);
 		ty = place(nty, box.y, box.h * z, window.innerHeight);
+		show();
+	}
+	function show() {
 		surface.style.transform = `translate(${tx}px, ${ty}px) scale(${z})`;
 	}
 
@@ -75,7 +88,9 @@ export function createZoom(app: App) {
 			measure();
 			const ox = tx,
 				oy = ty;
-			set(z, tx + dx, ty + dy);
+			tx = panned(tx, dx, box.x, box.w * z, window.innerWidth);
+			ty = panned(ty, dy, box.y, box.h * z, window.innerHeight);
+			show();
 			return [dx - (tx - ox), dy - (ty - oy)];
 		},
 		/** Keep the view inside the window after the desktop is laid out again. */

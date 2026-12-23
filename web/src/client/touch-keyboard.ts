@@ -173,7 +173,11 @@ export function setupTouchKeyboard(
 		if (!waiting && row.hidden) return;
 		if (next.pageFocused && next.focus) {
 			cancelTap();
-			if (previous?.targetId !== next.focus.targetId) keys.resetText();
+			if (previous?.targetId !== next.focus.targetId) {
+				// Pages can redraw a field mid-word; the word goes to the new one.
+				keys.flushText();
+				keys.resetText();
+			}
 			open(next.focus);
 		} else if (previous && !waiting) {
 			clearTimeout(blurTimer);
@@ -181,7 +185,10 @@ export function setupTouchKeyboard(
 		}
 	}
 	function closeIfBlurred() {
-		if (state && !waiting && !(state.pageFocused && state.focus)) close();
+		if (!state || waiting || (state.pageFocused && state.focus)) return;
+		// No field is left to take an unfinished word; the page could read it as shortcuts.
+		keys.resetText();
+		close();
 	}
 	function update() {
 		if (app.readOnly || !desk.w || document.hidden) {

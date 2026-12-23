@@ -47,6 +47,11 @@ test('a composing word is sent incrementally without repeating its final commit'
 	assert.deepEqual(textEdit('qa', ''), { backspaces: 2, text: '' });
 });
 
+test('Backspace takes a whole emoji but only the last mark of a letter', () => {
+	assert.deepEqual(textEdit('A👍🏽', 'A'), { backspaces: 1, text: '' });
+	assert.deepEqual(textEdit('ที', 'ที่'), { backspaces: 0, text: '\u0e48' });
+});
+
 test('Copy begins the write during the tap and resolves it with the next update', async (t) => {
 	const { createClipboard } = await import('../web/src/client/clipboard.ts');
 	let payload;
