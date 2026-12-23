@@ -172,6 +172,10 @@ struct Injector {
     /// xf86-input-neko's socket: smooth scrolling through that driver's scroll axes,
     /// for X servers whose XTEST pointer has none.
     scroll_socket: Option<std::os::unix::net::UnixStream>,
+    /// Whether the pointer's last event came through `scroll_socket`. Apps measure a
+    /// device's scroll axes from its first event after another device moved or clicked
+    /// the pointer, so that event doesn't scroll.
+    scroll_ready: bool,
     /// Scroll units (120 per notch) not yet sent: fractions, or partial notches
     /// when falling back to wheel clicks.
     scroll_acc: (f64, f64),
@@ -201,6 +205,7 @@ impl Injector {
             clipboard: None,
             smooth: None,
             scroll_socket: None,
+            scroll_ready: false,
             scroll_acc: (0.0, 0.0),
             px_per_notch: 180.0,
             shift_kc: 0,
@@ -352,6 +357,9 @@ impl Injector {
     }
 
     fn handle(&mut self, ev: InputEvent) {
+        if matches!(ev, InputEvent::Move { .. } | InputEvent::Button { .. }) {
+            self.scroll_ready = false;
+        }
         match ev {
             InputEvent::Move { x, y } => {
                 self.fake(xproto::MOTION_NOTIFY_EVENT, 0, x as i16, y as i16)
@@ -403,13 +411,14 @@ impl Injector {
                         self.scroll_acc.0 -= ux;
                         self.scroll_acc.1 -= uy;
                         if let Some(sock) = &mut self.scroll_socket {
-                            use std::io::Write;
-                            // type, touch id (unused), x, y, pressure (unused); little-endian.
-                            let mut msg = [0u8; 12];
-                            msg[0] = 0x80;
-                            msg[3..7].copy_from_slice(&(ux as i32).to_le_bytes());
-                            msg[7..11].copy_from_slice(&(uy as i32).to_le_bytes());
-                            if let Err(e) = sock.write_all(&msg) {
+                            // The event that doesn't scroll is this one, the smallest there is.
+                            if !self.scroll_ready {
+                                // Let the server handle the pointer's event before this one.
+                                let _ = self.conn.sync();
+                                let _ = socket_scroll(sock, 1, 1);
+                                self.scroll_ready = true;
+                            }
+                            if let Err(e) = socket_scroll(sock, ux as i32, uy as i32) {
                                 log::warn!("scroll socket: {e}; scrolling another way");
                                 self.scroll_socket = None;
                             }
@@ -503,6 +512,21 @@ impl Injector {
             }
         }
     }
+}
+
+/// Scroll through xf86-input-neko's socket, in scroll units.
+fn socket_scroll(
+    sock: &mut std::os::unix::net::UnixStream,
+    ux: i32,
+    uy: i32,
+) -> std::io::Result<()> {
+    use std::io::Write;
+    // type, touch id (unused), x, y, pressure (unused); little-endian.
+    let mut msg = [0u8; 12];
+    msg[0] = 0x80;
+    msg[3..7].copy_from_slice(&ux.to_le_bytes());
+    msg[7..11].copy_from_slice(&uy.to_le_bytes());
+    sock.write_all(&msg)
 }
 
 pub fn spawn(

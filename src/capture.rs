@@ -84,6 +84,8 @@ pub struct Capturer {
     root: u32,
     pub width: u32,
     pub height: u32,
+    /// The screen's size, which `width` and `height` round down.
+    root_size: (u32, u32),
     resize_pending: bool,
     pub stride: usize,
     seg: u32,
@@ -125,8 +127,9 @@ impl Capturer {
             .map_err(|e| e.to_string())?
             .reply()
             .map_err(|e| e.to_string())?;
-        let width = u32::from(geometry.width);
-        let height = u32::from(geometry.height);
+        let root_size = (u32::from(geometry.width), u32::from(geometry.height));
+        // 4:2:0 video needs even sizes: an odd screen loses its last column or row.
+        let (width, height) = (root_size.0 & !1, root_size.1 & !1);
         if screen.root_depth != 24 && screen.root_depth != 32 {
             return Err(format!("unsupported root depth {}", screen.root_depth));
         }
@@ -182,6 +185,7 @@ impl Capturer {
             root,
             width,
             height,
+            root_size,
             resize_pending: false,
             stride,
             seg,
@@ -207,7 +211,7 @@ impl Capturer {
         while let Some(ev) = self.conn.poll_for_event().map_err(|e| e.to_string())? {
             if let Event::ConfigureNotify(e) = &ev {
                 if e.window == self.root
-                    && (u32::from(e.width), u32::from(e.height)) != (self.width, self.height)
+                    && (u32::from(e.width), u32::from(e.height)) != self.root_size
                 {
                     self.resize_pending = true;
                 }
@@ -334,7 +338,7 @@ impl Capturer {
             .get_geometry(self.root)
             .ok()
             .and_then(|cookie| cookie.reply().ok())
-            .is_some_and(|g| (u32::from(g.width), u32::from(g.height)) != (self.width, self.height))
+            .is_some_and(|g| (u32::from(g.width), u32::from(g.height)) != self.root_size)
     }
 
     /// Current frame pixels (BGRX, `stride` bytes per row).
