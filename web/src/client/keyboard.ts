@@ -124,6 +124,7 @@ export function setupKeyboard(
 		send(cmd.key(ks, true));
 	}
 	function shortcut(key: string) {
+		flushText();
 		resetText();
 		if (key === 'Control')
 			ctrl.setAttribute('aria-pressed', String(!latched()));
@@ -232,6 +233,7 @@ export function setupKeyboard(
 	function blurSoft() {
 		clearCtrl();
 		if (!soft) return;
+		flushText();
 		soft = false;
 		resetText();
 		kbd.blur();
@@ -266,15 +268,21 @@ export function setupKeyboard(
 		)
 			resetText();
 	}
+	/** Send a word still being composed, before a key or tap that acts after it. */
+	function flushText() {
+		if (soft && kbd.value !== sent) sendEdit();
+	}
 	kbd.addEventListener('compositionend', (e) => {
 		if (soft) return sendEdit();
 		if (e.data) typeText(e.data);
 		resetText();
 	});
 	kbd.addEventListener('input', (e) => {
-		if (soft) return sendEdit();
 		const ie = e as InputEvent;
-		if (ie.isComposing) return;
+		// Composition may be canceled; don't replace selected remote text until commit.
+		// The Ctrl button's key is sent at once: it's a shortcut, not text.
+		if (ie.isComposing && !(soft && latched())) return;
+		if (soft) return sendEdit();
 		// On-screen keyboards often deliver text and edits only as input events.
 		if (ie.inputType === 'insertText' && ie.data) typeText(ie.data);
 		else if (ie.inputType === 'deleteContentBackward') tap(XK_BACKSPACE);
@@ -293,6 +301,7 @@ export function setupKeyboard(
 		'pointerdown',
 		(e) => {
 			lastTouch = e.pointerType === 'touch';
+			flushText();
 			// Android can open the keyboard on the first swipe if startup focused kbd.
 			if (lastTouch && document.activeElement === kbd && !soft)
 				surface.focus({ preventScroll: true });
@@ -311,5 +320,5 @@ export function setupKeyboard(
 	// Safari on iPhone shows its keyboard for this focus, before any touch.
 	if (!app.inIframe && !app.isTouch) kbd.focus({ preventScroll: true });
 
-	return { releaseAll, shortcut, focusSoft, blurSoft, resetText };
+	return { releaseAll, shortcut, focusSoft, blurSoft, flushText, resetText };
 }
